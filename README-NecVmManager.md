@@ -26,6 +26,13 @@
 - NVL.DLL（32 位 / 64 位）**未包含在本源码仓库中**，请从原作者页面获取：<https://euee.web.fc2.com/tool/np21wnvl.html>。发布用的二进制附件中包含 32 位与 64 位 `NVL.DLL`，版权归原作者所有，详见 `LICENSES/NVL-README.txt`。
 - 运行时需将 32 位 `NVL.DLL` 放在 `np21w.exe` 同目录；64 位构建使用 `x64/NVL.DLL`。
 
+### 3. Windows Hypervisor Platform（WHPX）64 位加速构建
+
+- 仓库已包含 `i386whpx/` 通用 WHPX 后端（`whpxcore.c`、`whpxfunc.c` 等，基于 `WinHvPlatform.dll` / `WinHvEmulation.dll`，不依赖 HAXM 专属驱动），对应工程配置 `ReleaseWHPX|x64`（预处理器定义 `SUPPORT_IA32_WHPX`）。
+- `ReleaseWHPX|x64` 的编译器选项补充了 `/source-charset:.932`，避免 MSVC 在 x64 WHPX 配置下按系统代码页解析源文件中的日文注释导致语法/预处理错误。
+- WHPX 不可用或创建虚拟机失败时，NP21W 会提示并自动回退到内置软件解释器运行。64 位构建需要将 64 位 `NVL.DLL` 放在 `np21w.exe` 所在目录（例如 `Runtime\x64\NVL.DLL`）。
+- WHPX 后端许可见 `LICENSES/LICENSE-WHPX.txt`。
+
 ## 构建
 
 需要 Visual Studio（v143 工具集）与 MSBuild。以 32 位 Release 为例：
@@ -34,10 +41,17 @@
 msbuild win9x\np21vs2019.vcxproj /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143
 ```
 
-生成文件位于 `bin\Win32\Release\np21w.exe`。`bin/`、`obj/` 等构建产物不纳入版本控制。
+64 位 WHPX 加速版：
+
+```powershell
+msbuild win9x\np21vs2019.vcxproj /p:Configuration=ReleaseWHPX /p:Platform=x64 /p:PlatformToolset=v143
+```
+
+生成文件分别位于 `bin\Win32\Release\np21w.exe` 与 `bin\x64\ReleaseWHPX\np21x64w.exe`。`bin/`、`obj/` 等构建产物不纳入版本控制。
 
 ## 许可
 
 - NP21W 本体及第三方组件许可见 `LICENSES/` 下的各文件。
 - 状态栏中使用的 Win98SE 图标遵循 GPL-2.0。
+- WHPX 后端（`i386whpx/`）版权归 SimK（2026）所有，许可为 BSD 2 条款，详见 `LICENSES/LICENSE-WHPX.txt`。
 - NVL.DLL 为第三方二进制，未附带单独许可证文本，使用与再分发前请查阅原作者页面说明。
