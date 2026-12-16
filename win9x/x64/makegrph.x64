@@ -1,0 +1,376 @@
+
+%include 'pccore.inc'
+%include 'cpucore.inc'
+%include 'iocore.inc'
+%include 'vram.inc'
+
+section .bss
+
+	extern	np2cfg
+	extern	mem
+	extern	np2_vram
+	extern	renewal_line
+	extern	dsync
+	extern	vramupdate
+	global	grph_table
+
+grph_table		resd	4*256*2
+
+
+GDC_S_SYNC		equ		gdc_t.s + gdcd_t.para
+GDC_S_ZOOM		equ		(GDC_S_SYNC+8)
+GDC_S_CSRFORM	equ		(GDC_S_ZOOM+1)
+GDC_S_SCROLL	equ		(GDC_S_CSRFORM+3)
+GDC_S_TEXTW		equ		(GDC_S_SCROLL+8)
+GDC_S_PITCH		equ		(GDC_S_TEXTW+8)
+GDC_S_LPEN		equ		(GDC_S_PITCH+1)
+GDC_S_VECTW		equ		(GDC_S_LPEN+3)
+GDC_S_CSRW		equ		(GDC_S_VECTW+11)
+GDC_S_MASK		equ		(GDC_S_CSRW+3)
+GDC_S_CSRR		equ		(GDC_S_MASK+2)
+GDC_S_WRITE		equ		(GDC_S_CSRR+5)
+
+
+
+section .text
+
+		align	16
+		global	makegrph_initialize
+
+makegrph_initialize:
+				xor		r8, r8
+
+.0:				mov		ecx, 4
+				mov		edx, 1
+.1:				shl		eax, 8
+				test	r8d, edx
+				setnz	al
+				add		edx, edx
+				loop	.1
+
+				add		ecx, byte 4
+				lea		r9, [rel grph_table + 4]
+.2:				mov		[r9 + r8*8], eax
+				add		eax, eax
+				add		r9, 512*4
+				loop	.2
+
+				add		ecx, byte 4
+.3:				shl		eax, 8
+				test	r8d, edx
+				setnz	al
+				add		edx, edx
+				loop	.3
+
+				add		ecx, byte 4
+				sub		r9, 512*4*4+4
+.4:				mov		[r9 + r8*8], eax
+				add		eax, eax
+				add		r9, 512*4
+				loop	.4
+
+				inc		r8d
+				cmp		r8d, 256
+				jb		short .0
+
+				ret
+
+
+
+			align	16
+			global	makegrph
+
+	GRP_LR			equ		rsp + 0
+	LINE_WIDTH		equ		rsp + 4
+
+makegrph:		sub			rsp, byte 72
+				mov			[rsp+8], rbx
+				mov			[rsp+16], rsi
+				mov			[rsp+24], rdi
+				mov			[rsp+32], rbp
+				mov			[rsp+40], r12
+				mov			[rsp+48], r13
+				mov			[rsp+56], r14
+
+				lea			r8, [rel mem]
+				lea			r12, [rel vramupdate]
+				lea			r13, [rel grph_table]
+				lea			r14, [rel renewal_line]
+
+				mov			eax, [rel dsync + dsync_t.grphvad]
+				and			ecx, byte 1
+				je			short .adjustpage
+				add			eax, SCRN_BUFSIZE
+				add			r8, VRAM_STEP
+.adjustpage:	lea			rdi, [rel np2_vram]
+				inc			ecx
+				add			rdi, rax
+				pxor		xmm0, xmm0
+				movd		xmm1, ecx
+				punpcklbw	xmm1, xmm1
+				pshuflw		xmm1, xmm1, 0
+				punpcklqdq	xmm1, xmm1
+
+				mov			dh, dl
+				mov			dl, cl
+				cmp			dh, 0
+				je			short .calcmaxline
+
+				mov			rbx, r12
+				mov			ecx, 8000h/32
+.dirtyfilllp:	movdqa		xmm2, [rbx]
+				movdqa		xmm3, [rbx+16]
+				por			xmm2, xmm1
+				por			xmm3, xmm1
+				movdqa		[rbx], xmm2
+				movdqa		[rbx+16], xmm3
+				add			rbx, byte 32
+				loop		.dirtyfilllp
+
+.calcmaxline:	movzx		eax, byte [rel gdc + GDC_S_CSRFORM]
+				and			eax, byte 01fh
+				mov			[GRP_LR], eax
+
+				mov			ebx, [rel dsync + dsync_t.grph_vbp]
+.drawlp:		mov			esi, [rel gdc + GDC_S_SCROLL+ 0]
+				call		.grphputlines
+				mov			esi, [rel gdc + GDC_S_SCROLL+ 4]
+				call		.grphputlines
+				cmp			byte [rel np2cfg + np2cfg_t.uPD72020], 0
+				jne			short .drawlp
+				mov			esi, [rel gdc + GDC_S_SCROLL+ 8]
+				call		.grphputlines
+				mov			esi, [rel gdc + GDC_S_SCROLL+12]
+				call		.grphputlines
+				jmp			short .drawlp
+
+.grphputlines:		movzx		eax, byte [rel gdc + GDC_S_PITCH]
+					test		esi, 40000000h
+					jne			short .storewidth
+					add			eax, eax
+.storewidth:		mov			ecx, esi
+					and			eax, 0000feh				; uPD72020Ç≈ämîFÅc
+					shr			ecx, 4+16
+					and			esi, 3fffh
+					mov			[LINE_WIDTH+8], eax
+					and			ecx, 03ffh
+					jne			short .grphlineputst
+					mov			ecx, 0400h
+.grphlineputst:		add			esi, esi
+					push		rcx
+
+.grphlineput_lp:	mov			ecx, [GRP_LR+16]
+.grphline1_lp:		mov			ebp, (SCRN_TXTWIDTH-1)*2
+					test		bl, 1
+					je			short .putline
+					test		byte [rel gdc + gdc_t.mode1], 10h
+					je			short .putline
+					add			rdi, SCRN_BUFWIDTH
+
+					cmp			dh, 0						; ALL_DRAWFLAG
+					je			short .putlineskip
+					jmp			short .linedirtyon
+
+.putline:			push		rsi
+.linelp:			test		[r12 + rsi], dl
+					je			short .nodirty
+					movzx		eax, byte [r8 + rsi + VRAM0_B]
+					movzx		r9d, byte [r8 + rsi + VRAM0_R]
+					mov			r10, [r13 + rax*8 + 0*0x800]
+					movzx		eax, byte [r8 + rsi + VRAM0_G]
+					or			r10, [r13 + r9*8 + 1*0x800]
+					movzx		r9d, byte [r8 + rsi + VRAM0_E]
+					or			r10, [r13 + rax*8 + 2*0x800]
+					or			r10, [r13 + r9*8 + 3*0x800]
+					or			ebp, byte 1
+					mov			[rdi], r10
+.nodirty:			inc			esi
+					and			esi, 07fffh
+					add			rdi, byte 8
+					sub			ebp, byte 2
+					jns			short .linelp
+					pop			rsi
+
+					test		bpl, 1
+					je			short .putlineskip
+.linedirtyon:		or			[r14 + rbx], dl
+
+.putlineskip:		inc			ebx
+					cmp			ebx, [rel dsync + dsync_t.grphymax]
+					jnc			short .grphbreak
+					dec			dword [rsp]
+					je			short .grphline1ed
+					dec			ecx
+					jns			near .grphline1_lp
+					add			esi, [LINE_WIDTH+16]
+					and			esi, 7fffh
+					jmp			near .grphlineput_lp
+
+.grphline1ed:		add			rsp, byte 8
+					ret
+
+.grphbreak:		add			rsp, byte 16
+
+				cmp			dh, 0						; ALL_DRAWFLAG
+				je			short .deldirty
+
+				cmp			ebx, [rel dsync + dsync_t.scrnymax]
+				jae			short .deldirty
+.bottomfill0:	or			[r14 + rbx], dl
+				mov			ecx, SCRN_BUFWIDTH/32
+.bottomfill1:	movdqa		[rdi], xmm0
+				movdqa		[rdi+16], xmm0
+				add			rdi, byte 32
+				loop		.bottomfill1
+				inc			ebx
+				cmp			ebx, [rel dsync + dsync_t.scrnymax]
+				jb			short .bottomfill0
+
+.deldirty:		pcmpeqd		xmm2, xmm2
+				mov			rbx, r12
+				pandn		xmm1, xmm2
+				mov			ecx, 8000h/32
+.deldirtylp:	movdqa		xmm2, [rbx]
+				movdqa		xmm3, [rbx+16]
+				pand		xmm2, xmm1
+				pand		xmm3, xmm1
+				movdqa		[rbx], xmm2
+				movdqa		[rbx+16], xmm3
+				add			rbx, byte 32
+				loop		.deldirtylp
+
+				mov			rbx, [rsp+8]
+				mov			rsi, [rsp+16]
+				mov			rdi, [rsp+24]
+				mov			rbp, [rsp+32]
+				mov			r12, [rsp+40]
+				mov			r13, [rsp+48]
+				mov			r14, [rsp+56]
+				add			rsp, byte 72
+				ret
+
+	ends
+
+
+; ---------------------------------------------------------------------------
+; Real Scanlines: one-line graphics conversion.
+; Windows x64 ABI: RCX = page, EDX = y, R8 = destination line.
+; Preserves all nonvolatile registers and the existing makegrph() fast path.
+; ---------------------------------------------------------------------------
+
+            align   16
+            global  makegrph_scanline
+
+makegrph_scanline:
+            push    rbx
+            push    rsi
+            push    rdi
+            push    rbp
+            push    r12
+            push    r13
+            push    r14
+            push    r15
+
+            mov     r14d, ecx               ; page
+            mov     r15d, edx               ; y
+            mov     rdi, r8                 ; destination
+            xor     eax, eax
+            mov     ecx, SCRN_BUFWIDTH / 8
+            rep stosq
+            sub     rdi, SCRN_BUFWIDTH
+
+            mov     ebx, [rel dsync + dsync_t.grph_vbp]
+            cmp     r15d, ebx
+            jb      .done
+            cmp     r15d, [rel dsync + dsync_t.grphymax]
+            jae     .done
+
+            lea     r11, [rel gdc]
+            movzx   r12d, byte [r11 + GDC_S_CSRFORM]
+            and     r12d, 1fh
+            inc     r12d
+            xor     r13d, r13d              ; scroll section counter
+
+.section:
+            mov     ecx, [rel dsync + dsync_t.grphymax]
+            sub     ecx, ebx
+            jbe     .done
+
+            mov     eax, r13d
+            cmp     byte [rel np2cfg + np2cfg_t.uPD72020], 0
+            je      .four_sections
+            and     eax, 1
+            jmp     short .selected
+.four_sections:
+            and     eax, 3
+.selected:
+            shl     eax, 2
+            movzx   esi, word [r11 + GDC_S_SCROLL + rax]
+            shl     esi, 1
+            and     esi, 7fffh
+            movzx   edx, word [r11 + GDC_S_SCROLL + rax + 2]
+            movzx   ebp, byte [r11 + GDC_S_PITCH]
+            test    edx, 4000h
+            jnz     short .pitch_ready
+            shl     ebp, 1
+.pitch_ready:
+            and     ebp, 0feh
+            and     edx, 3fffh
+            shr     edx, 4
+            jz      short .use_remaining
+            cmp     edx, ecx
+            jbe     short .length_ready
+.use_remaining:
+            mov     edx, ecx
+.length_ready:
+            lea     eax, [rbx + rdx]
+            cmp     r15d, eax
+            jb      short .found
+            add     ebx, edx
+            inc     r13d
+            cmp     r13d, 512
+            jb      .section
+            jmp     .done
+
+.found:
+            mov     eax, r15d
+            sub     eax, ebx
+            xor     edx, edx
+            div     r12d
+            imul    eax, ebp
+            add     esi, eax
+            and     esi, 7fffh
+
+            lea     r11, [rel mem]
+            test    r14d, r14d
+            jz      short .page_ready
+            add     r11, VRAM_STEP
+.page_ready:
+            lea     r10, [rel grph_table]
+            mov     ecx, SCRN_TXTWIDTH
+.pixels:
+            movzx   r9d, byte [r11 + rsi + VRAM0_B]
+            mov     rax, [r10 + r9 * 8]
+            movzx   r9d, byte [r11 + rsi + VRAM0_R]
+            or      rax, [r10 + r9 * 8 + 0800h]
+            movzx   r9d, byte [r11 + rsi + VRAM0_G]
+            or      rax, [r10 + r9 * 8 + 1000h]
+            movzx   r9d, byte [r11 + rsi + VRAM0_E]
+            or      rax, [r10 + r9 * 8 + 1800h]
+            mov     [rdi], rax
+            inc     esi
+            and     esi, 7fffh
+            add     rdi, 8
+            dec     ecx
+            jnz     .pixels
+
+.done:
+            pop     r15
+            pop     r14
+            pop     r13
+            pop     r12
+            pop     rbp
+            pop     rdi
+            pop     rsi
+            pop     rbx
+            ret

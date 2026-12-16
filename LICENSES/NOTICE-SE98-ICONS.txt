@@ -1,0 +1,22 @@
+Win98SE 图标许可说明
+====================
+
+NP21W 状态栏（win9x/statusbar.cpp / win9x/statusbar_icons.inc）中使用的 16x16 设备图标
+来自 Win98SE 图标主题项目：
+
+  项目名称：Win98SE
+  项目地址：https://github.com/nestoris/Win98SE
+  许可证：GNU General Public License v2.0 (GPL-2.0)
+
+完整许可证文本见同目录 LICENSE-SE98-GPL-2.0.TXT。
+
+嵌入状态栏的图标来源文件（SE98 仓库内 16x16 PNG）：
+  FDD  -> devices/16/3floppy_mount.png
+  HDD  -> devices/16/drive-harddisk.png
+  CD   -> devices/16/drive-optical.png
+  SCSI -> devices/16/drive-harddisk-system.png
+  NET  -> places/16/network-workgroup_win98.png
+  SND  -> devices/16/audio-speakers.png
+
+上述图标的像素数据经转换后以 32 位 DIB 数组形式包含在
+win9x/statusbar_icons.inc 中；对应的状态栏源码随 NP21W 源码一并提供。
